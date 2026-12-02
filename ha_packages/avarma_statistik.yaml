@@ -1,0 +1,222 @@
+# ==============================================================================
+# Avarma Energie-, COP- & Takt-Statistik (Home Assistant Package)
+# ==============================================================================
+# Einbindung in Home Assistant:
+# 1. Diese Datei nach /homeassistant/packages/avarma_statistik.yaml kopieren.
+# 2. In /homeassistant/configuration.yaml unter `homeassistant:` ergänzen:
+#
+#    homeassistant:
+#      packages: !include_dir_named packages
+#
+# 3. Home Assistant neu starten.
+# 4. Optional unter Einstellungen -> Geräte & Dienste -> Helfer anpassen:
+#    - "Avarma Entity-Präfix": Standard "avarma" (bei abweichendem Präfix z.B. "meine_wp")
+#    - "Avarma Externer Stromzähler": Leer lassen für interne Berechnung (C23 × C21),
+#      oder z.B. "sensor.shelly_wp_power" eintragen (W und kW werden automatisch erkannt).
+# ==============================================================================
+
+input_text:
+  avarma_prefix:
+    name: "Avarma Entity-Präfix"
+    initial: "avarma"
+    max: 64
+    icon: mdi:tag-text
+
+  avarma_stromzaehler_entity:
+    name: "Avarma Externer Stromzähler (optional, leer = C23×C21)"
+    initial: ""
+    max: 128
+    icon: mdi:flash-outline
+
+template:
+  - sensor:
+      # --- Elektrische Leistung (kW): Externer Stromzähler (Shelly etc.) oder Fallback C23 × C21 ---
+      - name: "Avarma Elektrische Leistung"
+        unique_id: avarma_elektrische_leistung
+        unit_of_measurement: "kW"
+        device_class: power
+        state_class: measurement
+        state: >-
+          {% set ext = states('input_text.avarma_stromzaehler_entity') | trim %}
+          {% if ext != '' and states(ext) not in ['unknown', 'unavailable', 'none', ''] %}
+            {% set val = states(ext) | float(0) %}
+            {% set unit = state_attr(ext, 'unit_of_measurement') | default('W', true) | lower %}
+            {% if unit == 'w' %}
+              {{ (val / 1000.0) | round(3) }}
+            {% else %}
+              {{ val | round(3) }}
+            {% endif %}
+          {% else %}
+            {% set p = states('input_text.avarma_prefix') | trim | default('avarma', true) %}
+            {% set u = states('sensor.' ~ p ~ '_c23_ac_power_voltage') | float(0) %}
+            {% set i = states('sensor.' ~ p ~ '_c21_compressor_input_current') | float(0) %}
+            {{ ((u * i * 0.95) / 1000.0) | round(3) }}
+          {% endif %}
+        attributes:
+          quelle: >-
+            {% set ext = states('input_text.avarma_stromzaehler_entity') | trim %}
+            {% if ext != '' and states(ext) not in ['unknown', 'unavailable', 'none', ''] %}
+              Extern ({{ ext }})
+            {% else %}
+              Intern (C23 × C21)
+            {% endif %}
+
+      # --- Positive Heizleistung (kW) für saubere Wärme-Integration (ohne Abtau-Negativwerte) ---
+      - name: "Avarma Heizleistung Positiv"
+        unique_id: avarma_heizleistung_positiv
+        unit_of_measurement: "kW"
+        device_class: power
+        state_class: measurement
+        state: >-
+          {% set p = states('input_text.avarma_prefix') | trim | default('avarma', true) %}
+          {% set th = states('sensor.' ~ p ~ '_warmeleistung') %}
+          {% if th in ['unknown', 'unavailable', 'none', ''] %}
+            {% set th = states('sensor.' ~ p ~ '_waermeleistung') %}
+          {% endif %}
+          {% set v = th | float(0) %}
+          {{ [0.0, v] | max | round(3) }}
+
+      # --- Live-COP ---
+      - name: "Avarma Live COP"
+        unique_id: avarma_live_cop
+        state_class: measurement
+        icon: mdi:leaf
+        state: >-
+          {% set th = states('sensor.avarma_heizleistung_positiv') | float(0) %}
+          {% set el = states('sensor.avarma_elektrische_leistung') | float(0) %}
+          {% if el > 0.15 and th > 0.05 %}
+            {{ [10.0, (th / el)] | min | round(2) }}
+          {% else %}
+            0.00
+          {% endif %}
+
+      # --- Wrapper für Gesamtzähler (adaptieren sich automatisch an avarma_prefix) ---
+      - name: "Avarma Starts Gesamt"
+        unique_id: avarma_starts_gesamt
+        state_class: total_increasing
+        state: >-
+          {% set p = states('input_text.avarma_prefix') | trim | default('avarma', true) %}
+          {{ states('sensor.' ~ p ~ '_compressor_total_starts') | float(0) | int }}
+
+      - name: "Avarma Abtauungen Gesamt"
+        unique_id: avarma_abtauungen_gesamt
+        state_class: total_increasing
+        state: >-
+          {% set p = states('input_text.avarma_prefix') | trim | default('avarma', true) %}
+          {{ states('sensor.' ~ p ~ '_defrost_times') | float(0) | int }}
+
+      - name: "Avarma Laufzeit Gesamt"
+        unique_id: avarma_laufzeit_gesamt
+        unit_of_measurement: "h"
+        state_class: total_increasing
+        state: >-
+          {% set p = states('input_text.avarma_prefix') | trim | default('avarma', true) %}
+          {{ states('sensor.' ~ p ~ '_c50_compressor_total_running_time') | float(0) }}
+
+      # --- COP Tag / Monat / Jahr ---
+      - name: "Avarma COP Tag"
+        unique_id: avarma_cop_tag
+        state_class: measurement
+        icon: mdi:chart-line
+        state: >-
+          {% set w = states('sensor.avarma_waerme_tag') | float(0) %}
+          {% set s = states('sensor.avarma_strom_tag') | float(0) %}
+          {{ (w / s) | round(2) if s > 0.05 else 0.00 }}
+
+      - name: "Avarma COP Monat"
+        unique_id: avarma_cop_monat
+        state_class: measurement
+        icon: mdi:chart-line
+        state: >-
+          {% set w = states('sensor.avarma_waerme_monat') | float(0) %}
+          {% set s = states('sensor.avarma_strom_monat') | float(0) %}
+          {{ (w / s) | round(2) if s > 0.05 else 0.00 }}
+
+      - name: "Avarma COP Jahr"
+        unique_id: avarma_cop_jahr
+        state_class: measurement
+        icon: mdi:chart-line
+        state: >-
+          {% set w = states('sensor.avarma_waerme_jahr') | float(0) %}
+          {% set s = states('sensor.avarma_strom_jahr') | float(0) %}
+          {{ (w / s) | round(2) if s > 0.05 else 0.00 }}
+
+      # --- Durchschnittliche Taktlänge heute (min) ---
+      - name: "Avarma Taktlaenge Tag"
+        unique_id: avarma_taktlaenge_tag
+        unit_of_measurement: "min"
+        state_class: measurement
+        state: >-
+          {% set h = states('sensor.avarma_laufzeit_tag') | float(0) %}
+          {% set st = states('sensor.avarma_starts_tag') | float(0) %}
+          {{ ((h * 60.0) / st) | round(0) | int if st > 0 else 0 }}
+
+# --- Energie-Integrale (Riemann-Summe kW -> kWh) ---
+sensor:
+  - platform: integration
+    source: sensor.avarma_heizleistung_positiv
+    name: "Avarma Waermeenergie Gesamt"
+    unique_id: avarma_waermeenergie_gesamt
+    method: left
+    unit_time: h
+    round: 2
+
+  - platform: integration
+    source: sensor.avarma_elektrische_leistung
+    name: "Avarma Stromverbrauch Gesamt"
+    unique_id: avarma_stromverbrauch_gesamt
+    method: left
+    unit_time: h
+    round: 2
+
+# --- Tages-, Monats- & Jahreszähler ---
+utility_meter:
+  avarma_waerme_tag:
+    source: sensor.avarma_waermeenergie_gesamt
+    cycle: daily
+  avarma_waerme_monat:
+    source: sensor.avarma_waermeenergie_gesamt
+    cycle: monthly
+  avarma_waerme_jahr:
+    source: sensor.avarma_waermeenergie_gesamt
+    cycle: yearly
+
+  avarma_strom_tag:
+    source: sensor.avarma_stromverbrauch_gesamt
+    cycle: daily
+  avarma_strom_monat:
+    source: sensor.avarma_stromverbrauch_gesamt
+    cycle: monthly
+  avarma_strom_jahr:
+    source: sensor.avarma_stromverbrauch_gesamt
+    cycle: yearly
+
+  avarma_starts_tag:
+    source: sensor.avarma_starts_gesamt
+    cycle: daily
+  avarma_starts_monat:
+    source: sensor.avarma_starts_gesamt
+    cycle: monthly
+  avarma_starts_jahr:
+    source: sensor.avarma_starts_gesamt
+    cycle: yearly
+
+  avarma_abtauungen_tag:
+    source: sensor.avarma_abtauungen_gesamt
+    cycle: daily
+  avarma_abtauungen_monat:
+    source: sensor.avarma_abtauungen_gesamt
+    cycle: monthly
+  avarma_abtauungen_jahr:
+    source: sensor.avarma_abtauungen_gesamt
+    cycle: yearly
+
+  avarma_laufzeit_tag:
+    source: sensor.avarma_laufzeit_gesamt
+    cycle: daily
+  avarma_laufzeit_monat:
+    source: sensor.avarma_laufzeit_gesamt
+    cycle: monthly
+  avarma_laufzeit_jahr:
+    source: sensor.avarma_laufzeit_gesamt
+    cycle: yearly

@@ -1,0 +1,12 @@
+# Persönliche Zugangsdaten niemals committen
+**/secrets.yaml
+secrets.yaml
+
+# ESPHome Build-Artefakte
+**/.esphome/
+.esphome/
+**/build/
+
+# Betriebssystem
+.DS_Store
+Thumbs.db

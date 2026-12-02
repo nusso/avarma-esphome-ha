@@ -1,0 +1,2292 @@
+substitutions:
+  device_name: avarma
+  friendly_name: Avarma
+
+esphome:
+  name: ${device_name}
+  friendly_name: ${friendly_name}
+
+esp32:
+  board: esp32dev
+  framework:
+    type: arduino
+
+# Enable logging
+logger:
+  level: INFO
+
+# Weboberfläche für Statusanzeige
+web_server:
+  port: 80
+
+# Enable Home Assistant API
+api:
+
+# Allow Over-The-Air updates
+ota:
+  - platform: esphome
+
+mdns:
+  disabled: true
+
+wifi:
+  ssid: !secret wifi_ssid
+  password: !secret wifi_password
+  # Optional: statische IP vergeben
+  # manual_ip:
+  #   static_ip: 192.168.1.50
+  #   gateway: 192.168.1.1
+  #   subnet: 255.255.255.0
+
+  # Fallback-Hotspot (Captive Portal), falls WLAN nicht erreichbar ist
+  ap:
+    ssid: "Avarma Fallback Hotspot"
+    password: !secret ap_password
+
+uart:
+  id: uart_bus
+  tx_pin: GPIO17
+  rx_pin: GPIO16
+  baud_rate: 9600
+  data_bits: 8
+  parity: NONE
+  stop_bits: 1
+
+modbus:
+  id: modbus_hub
+  uart_id: uart_bus
+  send_wait_time: 500ms
+
+# Zwei modbus_controller (ESPHome-Empfehlung ab 2026.x statt skip_updates):
+# - heat_pump_controller: Live-Werte & Steuerung alle 10s
+# - slow_params_controller: Zähler, Versionen, Smart Grid & P00-P136 alle 5 min
+modbus_controller:
+  - id: heat_pump_controller
+    modbus_id: modbus_hub
+    address: 1
+    update_interval: 10s
+  - id: slow_params_controller
+    modbus_id: modbus_hub
+    address: 1
+    update_interval: 300s
+
+# ==============================================================================
+# Steuerregister (0x1000 / 4096-4104) - Lesen & Schreiben
+# ==============================================================================
+
+select:
+  - platform: modbus_controller
+    modbus_controller_id: heat_pump_controller
+    name: "Mode Setting Select"
+    id: mode_select
+    address: 4097
+    value_type: U_WORD
+    use_write_multiple: false
+    optionsmap:
+      "DHW": 1
+      "AC Heating": 2
+      "AC Cooling": 4
+      "AC Heating + DHW": 3
+      "AC Cooling + DHW": 5
+
+  - platform: modbus_controller
+    modbus_controller_id: heat_pump_controller
+    name: "Electrical Heating State Select"
+    id: elec_heating_select
+    address: 4102
+    value_type: U_WORD
+    use_write_multiple: false
+    optionsmap:
+      "Auto": 0
+      "Manual On": 1
+      "Manual Off": 2
+
+switch:
+  - platform: modbus_controller
+    name: "WP On-Off Switch"
+    id: modbus_relais
+    modbus_controller_id: heat_pump_controller
+    register_type: holding
+    address: 4096
+
+  - platform: modbus_controller
+    name: "Forced Defrosting Switch"
+    id: forced_defrost_switch
+    modbus_controller_id: heat_pump_controller
+    register_type: holding
+    address: 4103
+
+  - platform: modbus_controller
+    name: "Fault Clearing Switch"
+    id: fault_clear_switch
+    modbus_controller_id: heat_pump_controller
+    register_type: holding
+    address: 4104
+
+number:
+  - platform: modbus_controller
+    modbus_controller_id: heat_pump_controller
+    name: "AC Heating Temp Setter"
+    id: heating_temp_setter
+    address: 4098
+    value_type: U_WORD
+    min_value: 10
+    max_value: 75
+    step: 1
+    unit_of_measurement: "°C"
+    register_type: holding
+
+  - platform: modbus_controller
+    modbus_controller_id: heat_pump_controller
+    name: "AC Cooling Temp Setter"
+    id: cooling_temp_setter
+    address: 4099
+    value_type: U_WORD
+    min_value: 7
+    max_value: 25
+    step: 1
+    unit_of_measurement: "°C"
+    register_type: holding
+
+  - platform: modbus_controller
+    modbus_controller_id: heat_pump_controller
+    name: "DHW Temp Setter"
+    id: dhw_temp_setter
+    address: 4100
+    value_type: U_WORD
+    min_value: 10
+    max_value: 70
+    step: 1
+    unit_of_measurement: "°C"
+    register_type: holding
+
+  - platform: modbus_controller
+    modbus_controller_id: heat_pump_controller
+    name: "Indoor Temp Setter"
+    id: indoor_temp_setter
+    address: 4101
+    value_type: U_WORD
+    min_value: 18
+    max_value: 35
+    step: 1
+    unit_of_measurement: "°C"
+    register_type: holding
+
+# ==============================================================================
+# Sensoren
+# ==============================================================================
+
+sensor:
+  # --- Steuerregister-Zusatzinfos (0x1000) ---
+  - platform: modbus_controller
+    modbus_controller_id: slow_params_controller
+    register_type: holding
+    name: "Controller Model"
+    id: controller_model
+    address: 4109
+    value_type: U_WORD
+
+  - platform: modbus_controller
+    modbus_controller_id: slow_params_controller
+    register_type: holding
+    name: "Controller Software Version"
+    id: controller_sw_version
+    address: 4110
+    value_type: U_WORD
+
+  - platform: modbus_controller
+    modbus_controller_id: heat_pump_controller
+    register_type: holding
+    name: "Water Pump Timing Open Sign"
+    id: water_pump_timing_sign
+    address: 4111
+    value_type: U_WORD
+
+  # --- Betriebs- und Live-Messwerte (0x1100 / 4352-4398, alle 10s) ---
+  - platform: modbus_controller
+    modbus_controller_id: slow_params_controller
+    register_type: holding
+    name: "Main Control Board Model"
+    id: mainboard_model
+    address: 4352
+    value_type: U_WORD
+
+  - platform: modbus_controller
+    modbus_controller_id: slow_params_controller
+    register_type: holding
+    name: "Main Control Board Software Version"
+    id: mainboard_sw_version
+    address: 4353
+    value_type: U_WORD
+
+  - platform: modbus_controller
+    modbus_controller_id: heat_pump_controller
+    register_type: holding
+    name: "Operating Status"
+    id: op_status
+    address: 4354
+    value_type: U_WORD
+
+  - platform: modbus_controller
+    modbus_controller_id: heat_pump_controller
+    register_type: holding
+    name: "Output Status"
+    id: out_status
+    address: 4355
+    value_type: U_WORD
+
+  - platform: modbus_controller
+    modbus_controller_id: heat_pump_controller
+    register_type: holding
+    name: "Switch Input Status"
+    id: switch_input_status
+    address: 4356
+    value_type: U_WORD
+
+  - platform: modbus_controller
+    modbus_controller_id: heat_pump_controller
+    register_type: holding
+    name: "System Capability Requirements"
+    id: system_capability_req
+    address: 4357
+    value_type: U_WORD
+    unit_of_measurement: "%"
+
+  - platform: modbus_controller
+    modbus_controller_id: heat_pump_controller
+    register_type: holding
+    name: "C00 - Coil Temp (Tc)"
+    id: coil_temp
+    address: 4358
+    value_type: S_WORD
+    unit_of_measurement: "°C"
+    accuracy_decimals: 1
+    filters:
+      - multiply: 0.1
+
+  - platform: modbus_controller
+    modbus_controller_id: heat_pump_controller
+    register_type: holding
+    name: "C01 - Discharge Temp (Td)"
+    id: discharge_temp
+    address: 4359
+    value_type: S_WORD
+    unit_of_measurement: "°C"
+    accuracy_decimals: 1
+    filters:
+      - multiply: 0.1
+
+  - platform: modbus_controller
+    modbus_controller_id: heat_pump_controller
+    register_type: holding
+    name: "C02 - Ambient Temp"
+    id: ambient_temp
+    address: 4360
+    value_type: S_WORD
+    unit_of_measurement: "°C"
+    accuracy_decimals: 1
+    filters:
+      - multiply: 0.1
+
+  - platform: modbus_controller
+    modbus_controller_id: heat_pump_controller
+    register_type: holding
+    name: "C03 - Suction Temp (Ts)"
+    id: suction_temp
+    address: 4361
+    value_type: S_WORD
+    unit_of_measurement: "°C"
+    accuracy_decimals: 1
+    filters:
+      - multiply: 0.1
+
+  - platform: modbus_controller
+    modbus_controller_id: heat_pump_controller
+    register_type: holding
+    name: "C04 - EVI Inlet Temp"
+    id: evi_inlet_temp
+    address: 4362
+    value_type: S_WORD
+    unit_of_measurement: "°C"
+    accuracy_decimals: 1
+    filters:
+      - multiply: 0.1
+
+  - platform: modbus_controller
+    modbus_controller_id: heat_pump_controller
+    register_type: holding
+    name: "C05 - EVI Outlet Temp"
+    id: evi_outlet_temp
+    address: 4363
+    value_type: S_WORD
+    unit_of_measurement: "°C"
+    accuracy_decimals: 1
+    filters:
+      - multiply: 0.1
+
+  - platform: modbus_controller
+    modbus_controller_id: heat_pump_controller
+    register_type: holding
+    name: "C06 - Refrigerant Liquid Temp (Ty)"
+    id: refrigerant_liquid_temp
+    address: 4364
+    value_type: S_WORD
+    unit_of_measurement: "°C"
+    accuracy_decimals: 1
+    filters:
+      - multiply: 0.1
+
+  - platform: modbus_controller
+    modbus_controller_id: heat_pump_controller
+    register_type: holding
+    name: "C07 - Inlet Water Temp (TIn)"
+    id: inlet_temp
+    address: 4365
+    value_type: S_WORD
+    unit_of_measurement: "°C"
+    accuracy_decimals: 1
+    filters:
+      - multiply: 0.1
+
+  - platform: modbus_controller
+    modbus_controller_id: heat_pump_controller
+    register_type: holding
+    name: "C08 - Outlet Water Temp (TOut)"
+    id: outlet_temp
+    address: 4366
+    value_type: S_WORD
+    unit_of_measurement: "°C"
+    accuracy_decimals: 1
+    filters:
+      - multiply: 0.1
+
+  - platform: modbus_controller
+    modbus_controller_id: heat_pump_controller
+    register_type: holding
+    name: "C09 - DHW Tank Temp (TDHW)"
+    id: dhw_temp
+    address: 4367
+    value_type: S_WORD
+    unit_of_measurement: "°C"
+    accuracy_decimals: 1
+    filters:
+      - multiply: 0.1
+
+  - platform: modbus_controller
+    modbus_controller_id: heat_pump_controller
+    register_type: holding
+    name: "C10 - Water Flow (Q)"
+    id: water_flow
+    address: 4368
+    value_type: U_WORD
+    unit_of_measurement: "L/min"
+    accuracy_decimals: 1
+    # Hinweis: Falls das Gerät ganze L/min liefert, multiply: 0.1 entfernen
+    filters:
+      - multiply: 0.1
+
+  - platform: modbus_controller
+    modbus_controller_id: heat_pump_controller
+    register_type: holding
+    name: "C11 - Main Circulation Temp Diff"
+    id: main_circ_temp_diff
+    address: 4369
+    value_type: S_WORD
+    unit_of_measurement: "°C"
+    accuracy_decimals: 1
+    filters:
+      - multiply: 0.1
+
+  - platform: modbus_controller
+    modbus_controller_id: heat_pump_controller
+    register_type: holding
+    name: "C12 - EVI Circulation Temp Diff"
+    id: evi_circ_temp_diff
+    address: 4370
+    value_type: S_WORD
+    unit_of_measurement: "°C"
+    accuracy_decimals: 1
+    filters:
+      - multiply: 0.1
+
+  - platform: modbus_controller
+    modbus_controller_id: heat_pump_controller
+    register_type: holding
+    name: "C13 - High Pressure (Pd)"
+    id: high_pressure
+    address: 4371
+    value_type: S_WORD
+    unit_of_measurement: "MPa"
+    accuracy_decimals: 2
+    # Hinweis: Bei Rohwert in 0,1 Bar entspricht * 0.01 direkt MPa (für Bar: * 0.1)
+    filters:
+      - multiply: 0.01
+
+  - platform: modbus_controller
+    modbus_controller_id: heat_pump_controller
+    register_type: holding
+    name: "C14 - Low Pressure (Ps)"
+    id: low_pressure
+    address: 4372
+    value_type: S_WORD
+    unit_of_measurement: "MPa"
+    accuracy_decimals: 2
+    # Hinweis: Bei Rohwert in 0,1 Bar entspricht * 0.01 direkt MPa (für Bar: * 0.1)
+    filters:
+      - multiply: 0.01
+
+  - platform: modbus_controller
+    modbus_controller_id: heat_pump_controller
+    register_type: holding
+    name: "C15 - Compressor Freq"
+    id: comp_freq
+    address: 4373
+    value_type: U_WORD
+    unit_of_measurement: "Hz"
+
+  - platform: modbus_controller
+    modbus_controller_id: heat_pump_controller
+    register_type: holding
+    name: "C16 - Fan Motor 1 Speed"
+    id: fan1_speed
+    address: 4374
+    value_type: U_WORD
+    unit_of_measurement: "RPM"
+
+  - platform: modbus_controller
+    modbus_controller_id: heat_pump_controller
+    register_type: holding
+    name: "C17 - Fan Motor 2 Speed"
+    id: fan2_speed
+    address: 4375
+    value_type: U_WORD
+    unit_of_measurement: "RPM"
+
+  - platform: modbus_controller
+    modbus_controller_id: heat_pump_controller
+    register_type: holding
+    name: "C18 - EEV Steps"
+    id: eev_steps
+    address: 4376
+    value_type: U_WORD
+    unit_of_measurement: "P"
+
+  - platform: modbus_controller
+    modbus_controller_id: heat_pump_controller
+    register_type: holding
+    name: "C19 - EVI EEV Steps"
+    id: evi_eev_steps
+    address: 4377
+    value_type: U_WORD
+    unit_of_measurement: "P"
+
+  - platform: modbus_controller
+    modbus_controller_id: heat_pump_controller
+    register_type: holding
+    name: "C20 - Compressor Target Freq"
+    id: comp_target_freq
+    address: 4378
+    value_type: U_WORD
+    unit_of_measurement: "Hz"
+
+  - platform: modbus_controller
+    modbus_controller_id: heat_pump_controller
+    register_type: holding
+    name: "C21 - Compressor Input Current"
+    id: comp_current
+    address: 4379
+    value_type: U_WORD
+    unit_of_measurement: "A"
+    accuracy_decimals: 1
+    filters:
+      - multiply: 0.1
+
+  - platform: modbus_controller
+    modbus_controller_id: heat_pump_controller
+    register_type: holding
+    name: "C22 - IPM Temp (TIPM)"
+    id: ipm_temp
+    address: 4380
+    value_type: S_WORD
+    unit_of_measurement: "°C"
+
+  - platform: modbus_controller
+    modbus_controller_id: heat_pump_controller
+    register_type: holding
+    name: "C23 - AC Power Voltage"
+    id: ac_voltage
+    address: 4381
+    value_type: U_WORD
+    unit_of_measurement: "V"
+
+  - platform: modbus_controller
+    modbus_controller_id: heat_pump_controller
+    register_type: holding
+    name: "C24 - DC Power Voltage"
+    id: dc_voltage
+    address: 4382
+    value_type: U_WORD
+    unit_of_measurement: "V"
+
+  - platform: modbus_controller
+    modbus_controller_id: heat_pump_controller
+    register_type: holding
+    name: "C25 - T6 Temp"
+    id: t6_temp
+    address: 4383
+    value_type: S_WORD
+    unit_of_measurement: "°C"
+    accuracy_decimals: 1
+    filters:
+      - multiply: 0.1
+
+  - platform: modbus_controller
+    modbus_controller_id: heat_pump_controller
+    register_type: holding
+    name: "C26 - Room Temp (T2)"
+    id: room_temp
+    address: 4384
+    value_type: S_WORD
+    unit_of_measurement: "°C"
+    accuracy_decimals: 1
+    filters:
+      - multiply: 0.1
+
+  - platform: modbus_controller
+    modbus_controller_id: heat_pump_controller
+    register_type: holding
+    name: "C27 - Evaporator Temp (TL)"
+    id: evaporator_temp
+    address: 4385
+    value_type: S_WORD
+    unit_of_measurement: "°C"
+    accuracy_decimals: 1
+    filters:
+      - multiply: 0.1
+
+  - platform: modbus_controller
+    modbus_controller_id: heat_pump_controller
+    register_type: holding
+    name: "C28 - Condenser Temp (TH)"
+    id: condenser_temp
+    address: 4386
+    value_type: S_WORD
+    unit_of_measurement: "°C"
+    accuracy_decimals: 1
+    filters:
+      - multiply: 0.1
+
+  - platform: modbus_controller
+    modbus_controller_id: heat_pump_controller
+    register_type: holding
+    name: "Frequency Limit Item"
+    id: freq_limit_item
+    address: 4387
+    value_type: U_WORD
+
+  - platform: modbus_controller
+    modbus_controller_id: heat_pump_controller
+    register_type: holding
+    name: "Calculated Target Temp DHW"
+    id: calc_target_dhw
+    address: 4388
+    value_type: S_WORD
+    unit_of_measurement: "°C"
+    accuracy_decimals: 1
+    filters:
+      - multiply: 0.1
+
+  - platform: modbus_controller
+    modbus_controller_id: heat_pump_controller
+    register_type: holding
+    name: "Calculated Target Temp AC"
+    id: calc_target_ac
+    address: 4389
+    value_type: S_WORD
+    unit_of_measurement: "°C"
+    accuracy_decimals: 1
+    filters:
+      - multiply: 0.1
+
+  - platform: modbus_controller
+    modbus_controller_id: heat_pump_controller
+    register_type: holding
+    name: "Fault State 0"
+    id: fault_0
+    address: 4390
+    value_type: U_WORD
+
+  - platform: modbus_controller
+    modbus_controller_id: heat_pump_controller
+    register_type: holding
+    name: "Fault State 1"
+    id: fault_1
+    address: 4391
+    value_type: U_WORD
+
+  - platform: modbus_controller
+    modbus_controller_id: heat_pump_controller
+    register_type: holding
+    name: "Fault State 2"
+    id: fault_2
+    address: 4392
+    value_type: U_WORD
+
+  - platform: modbus_controller
+    modbus_controller_id: heat_pump_controller
+    register_type: holding
+    name: "Fault State 3"
+    id: fault_3
+    address: 4393
+    value_type: U_WORD
+
+  - platform: modbus_controller
+    modbus_controller_id: heat_pump_controller
+    register_type: holding
+    name: "Driver Board Fault Codes 0"
+    id: driver_fault_0
+    address: 4394
+    value_type: U_WORD
+
+  - platform: modbus_controller
+    modbus_controller_id: heat_pump_controller
+    register_type: holding
+    name: "Driver Board Fault Codes 1"
+    id: driver_fault_1
+    address: 4395
+    value_type: U_WORD
+
+  - platform: modbus_controller
+    modbus_controller_id: heat_pump_controller
+    register_type: holding
+    name: "Driver Board Fault Codes 2"
+    id: driver_fault_2
+    address: 4396
+    value_type: U_WORD
+
+  - platform: modbus_controller
+    modbus_controller_id: heat_pump_controller
+    register_type: holding
+    name: "C1 Water Pump PWM Output"
+    id: c1_pump_pwm
+    address: 4397
+    value_type: U_WORD
+
+  - platform: modbus_controller
+    modbus_controller_id: heat_pump_controller
+    register_type: holding
+    name: "Compressor Phase Current"
+    id: comp_phase_current
+    address: 4398
+    value_type: U_WORD
+    unit_of_measurement: "A"
+    accuracy_decimals: 1
+    filters:
+      - multiply: 0.1
+
+  # --- Betriebsdaten, Zähler & Historische Fehler (0x1200 / 4608-4635) ---
+  - platform: modbus_controller
+    modbus_controller_id: slow_params_controller
+    register_type: holding
+    name: "Compressor Total Starts"
+    id: comp_total_starts
+    address: 4608
+    value_type: U_WORD
+
+  - platform: modbus_controller
+    modbus_controller_id: heat_pump_controller
+    register_type: holding
+    name: "C49 - Return Lubricant Oil Status"
+    id: oil_return_status
+    address: 4609
+    value_type: U_WORD
+
+  - platform: modbus_controller
+    modbus_controller_id: slow_params_controller
+    register_type: holding
+    name: "C50 - Compressor Total Running Time"
+    id: comp_total_hours
+    address: 4610
+    value_type: U_WORD
+    unit_of_measurement: "h"
+
+  - platform: modbus_controller
+    modbus_controller_id: heat_pump_controller
+    register_type: holding
+    name: "C51 - C1 Water Pump Speed"
+    id: c1_pump_speed
+    address: 4611
+    value_type: U_WORD
+    unit_of_measurement: "%"
+
+  - platform: modbus_controller
+    modbus_controller_id: heat_pump_controller
+    register_type: holding
+    name: "C52 - Running Mode"
+    id: running_mode
+    address: 4612
+    value_type: U_WORD
+
+  - platform: modbus_controller
+    modbus_controller_id: slow_params_controller
+    register_type: holding
+    name: "Defrost Times"
+    id: defrost_times
+    address: 4613
+    value_type: U_WORD
+
+  - platform: modbus_controller
+    modbus_controller_id: heat_pump_controller
+    register_type: holding
+    name: "C2 Water Pump Speed"
+    id: c2_pump_speed
+    address: 4614
+    value_type: U_WORD
+    unit_of_measurement: "‰"
+
+  - platform: modbus_controller
+    modbus_controller_id: slow_params_controller
+    register_type: holding
+    name: "C55 - PCB Software Version"
+    id: pcb_sw_version
+    address: 4615
+    value_type: U_WORD
+
+  - platform: modbus_controller
+    modbus_controller_id: slow_params_controller
+    register_type: holding
+    name: "C56 - HMI Software Version"
+    id: hmi_sw_version
+    address: 4616
+    value_type: U_WORD
+
+  - platform: modbus_controller
+    modbus_controller_id: slow_params_controller
+    register_type: holding
+    name: "Refrigerant Concentration"
+    id: refrigerant_concentration
+    address: 4617
+    value_type: U_WORD
+    unit_of_measurement: "%"
+    accuracy_decimals: 1
+    filters:
+      - multiply: 0.1
+
+  - platform: modbus_controller
+    modbus_controller_id: slow_params_controller
+    register_type: holding
+    name: "Refrigerant Alarm Threshold"
+    id: refrigerant_alarm_threshold
+    address: 4618
+    value_type: U_WORD
+    unit_of_measurement: "%"
+    accuracy_decimals: 1
+    filters:
+      - multiply: 0.1
+
+  - platform: modbus_controller
+    modbus_controller_id: slow_params_controller
+    register_type: holding
+    name: "Refrigerant Alarm Status"
+    id: refrigerant_alarm_status
+    address: 4619
+    value_type: U_WORD
+
+  - platform: modbus_controller
+    modbus_controller_id: slow_params_controller
+    register_type: holding
+    name: "Historical Fault 0"
+    id: hist_fault_0
+    address: 4628
+    value_type: U_WORD
+
+  - platform: modbus_controller
+    modbus_controller_id: slow_params_controller
+    register_type: holding
+    name: "Historical Fault 1"
+    id: hist_fault_1
+    address: 4629
+    value_type: U_WORD
+
+  - platform: modbus_controller
+    modbus_controller_id: slow_params_controller
+    register_type: holding
+    name: "Historical Fault 2"
+    id: hist_fault_2
+    address: 4630
+    value_type: U_WORD
+
+  - platform: modbus_controller
+    modbus_controller_id: slow_params_controller
+    register_type: holding
+    name: "Historical Fault 3"
+    id: hist_fault_3
+    address: 4631
+    value_type: U_WORD
+
+  - platform: modbus_controller
+    modbus_controller_id: slow_params_controller
+    register_type: holding
+    name: "Historical Fault 4"
+    id: hist_fault_4
+    address: 4632
+    value_type: U_WORD
+
+  - platform: modbus_controller
+    modbus_controller_id: slow_params_controller
+    register_type: holding
+    name: "Historical Fault 5"
+    id: hist_fault_5
+    address: 4633
+    value_type: U_WORD
+
+  - platform: modbus_controller
+    modbus_controller_id: slow_params_controller
+    register_type: holding
+    name: "Historical Fault 6"
+    id: hist_fault_6
+    address: 4634
+    value_type: U_WORD
+
+  - platform: modbus_controller
+    modbus_controller_id: slow_params_controller
+    register_type: holding
+    name: "Historical Fault 7"
+    id: hist_fault_7
+    address: 4635
+    value_type: U_WORD
+
+  # --- Smart Grid / SG Ready (0x1300 / 4864-4871, alle 5 min) ---
+  - platform: modbus_controller
+    modbus_controller_id: slow_params_controller
+    register_type: holding
+    name: "PSG1 (P201) - Smart Grid Enable"
+    id: psg1
+    address: 4864
+    value_type: U_WORD
+
+  - platform: modbus_controller
+    modbus_controller_id: slow_params_controller
+    register_type: holding
+    name: "PSG2 (P202) - Smart Grid Setting 2"
+    id: psg2
+    address: 4865
+    value_type: U_WORD
+    unit_of_measurement: "°C"
+
+  - platform: modbus_controller
+    modbus_controller_id: slow_params_controller
+    register_type: holding
+    name: "PSG3 (P203) - Smart Grid Setting 3"
+    id: psg3
+    address: 4866
+    value_type: U_WORD
+    unit_of_measurement: "°C"
+
+  - platform: modbus_controller
+    modbus_controller_id: slow_params_controller
+    register_type: holding
+    name: "PSG4 (P204) - Smart Grid Setting 4"
+    id: psg4
+    address: 4867
+    value_type: U_WORD
+    unit_of_measurement: "°C"
+
+  - platform: modbus_controller
+    modbus_controller_id: slow_params_controller
+    register_type: holding
+    name: "PSG5 (P205) - Smart Grid Setting 5"
+    id: psg5
+    address: 4868
+    value_type: U_WORD
+    unit_of_measurement: "°C"
+
+  - platform: modbus_controller
+    modbus_controller_id: slow_params_controller
+    register_type: holding
+    name: "PSG6 (P206) - Smart Grid Setting 6"
+    id: psg6
+    address: 4869
+    value_type: U_WORD
+    unit_of_measurement: "°C"
+
+  - platform: modbus_controller
+    modbus_controller_id: slow_params_controller
+    register_type: holding
+    name: "PSG7 (P207) - Smart Grid Setting 7"
+    id: psg7
+    address: 4870
+    value_type: U_WORD
+    unit_of_measurement: "°C"
+
+  - platform: modbus_controller
+    modbus_controller_id: slow_params_controller
+    register_type: holding
+    name: "PSG8 (P208) - Smart Grid Heating Mode"
+    id: psg8
+    address: 4871
+    value_type: U_WORD
+
+  # --- Berechnete Sensoren (Spreizung & Wärmeleistung) ---
+  - platform: template
+    name: "Spreizung"
+    id: delta_t
+    unit_of_measurement: "K"
+    accuracy_decimals: 1
+    update_interval: 10s
+    lambda: |-
+      if (!id(outlet_temp).has_state() || !id(inlet_temp).has_state()) {
+        return {};
+      }
+      return id(outlet_temp).state - id(inlet_temp).state;
+
+  - platform: template
+    name: "Wärmeleistung"
+    id: thermal_power
+    unit_of_measurement: "kW"
+    accuracy_decimals: 2
+    update_interval: 10s
+    lambda: |-
+      if (!id(water_flow).has_state() || !id(outlet_temp).has_state() || !id(inlet_temp).has_state()) {
+        return {};
+      }
+      float dt = id(outlet_temp).state - id(inlet_temp).state;
+      return id(water_flow).state * dt * 0.06977f;
+
+  - platform: modbus_controller
+    modbus_controller_id: slow_params_controller
+    register_type: holding
+    name: "P00 - Function selection 1"
+    id: p00
+    address: 8192
+    value_type: U_WORD
+  - platform: modbus_controller
+    modbus_controller_id: slow_params_controller
+    register_type: holding
+    name: "P01 - Function selection 2"
+    id: p01
+    address: 8193
+    value_type: U_WORD
+  - platform: modbus_controller
+    modbus_controller_id: slow_params_controller
+    register_type: holding
+    name: "P06 - AC Hysteresis temperature (cooling and heating use the same point)"
+    id: p06
+    address: 8196
+    value_type: S_WORD
+    unit_of_measurement: "°C"
+    accuracy_decimals: 1
+    filters:
+      - multiply: 0.1
+  - platform: modbus_controller
+    modbus_controller_id: slow_params_controller
+    register_type: holding
+    name: "P07 - DHW Hysteresis temperature"
+    id: p07
+    address: 8197
+    value_type: S_WORD
+    unit_of_measurement: "°C"
+    accuracy_decimals: 1
+    filters:
+      - multiply: 0.1
+  - platform: modbus_controller
+    modbus_controller_id: slow_params_controller
+    register_type: holding
+    name: "P08 - AC Heating AU maximum temperature"
+    id: p08
+    address: 8198
+    value_type: S_WORD
+    unit_of_measurement: "°C"
+    accuracy_decimals: 1
+    filters:
+      - multiply: 0.1
+  - platform: modbus_controller
+    modbus_controller_id: slow_params_controller
+    register_type: holding
+    name: "P09 - AC Heating AU offset temperature"
+    id: p09
+    address: 8199
+    value_type: S_WORD
+    unit_of_measurement: "°C"
+    accuracy_decimals: 1
+    filters:
+      - multiply: 0.1
+  - platform: modbus_controller
+    modbus_controller_id: slow_params_controller
+    register_type: holding
+    name: "P10 - Sterilization interval days"
+    id: p10
+    address: 8200
+    value_type: U_WORD
+  - platform: modbus_controller
+    modbus_controller_id: slow_params_controller
+    register_type: holding
+    name: "P11 - Sterilization start time"
+    id: p11
+    address: 8201
+    value_type: U_WORD
+  - platform: modbus_controller
+    modbus_controller_id: slow_params_controller
+    register_type: holding
+    name: "P12 - Sterilization run time"
+    id: p12
+    address: 8202
+    value_type: U_WORD
+  - platform: modbus_controller
+    modbus_controller_id: slow_params_controller
+    register_type: holding
+    name: "P13 - Sterilization temperature"
+    id: p13
+    address: 8203
+    value_type: S_WORD
+    unit_of_measurement: "°C"
+    accuracy_decimals: 1
+    filters:
+      - multiply: 0.1
+  - platform: modbus_controller
+    modbus_controller_id: slow_params_controller
+    register_type: holding
+    name: "P14 - Sterilization mode selection"
+    id: p14
+    address: 8204
+    value_type: U_WORD
+  - platform: modbus_controller
+    modbus_controller_id: slow_params_controller
+    register_type: holding
+    name: "P15 - Night mode starting time"
+    id: p15
+    address: 8205
+    value_type: U_WORD
+  - platform: modbus_controller
+    modbus_controller_id: slow_params_controller
+    register_type: holding
+    name: "P16 - Night mode ending time"
+    id: p16
+    address: 8206
+    value_type: U_WORD
+  - platform: modbus_controller
+    modbus_controller_id: slow_params_controller
+    register_type: holding
+    name: "P17 - Night mode effective"
+    id: p17
+    address: 8207
+    value_type: U_WORD
+  - platform: modbus_controller
+    modbus_controller_id: slow_params_controller
+    register_type: holding
+    name: "P18 - DHW AU function"
+    id: p18
+    address: 8208
+    value_type: U_WORD
+  - platform: modbus_controller
+    modbus_controller_id: slow_params_controller
+    register_type: holding
+    name: "P19 - AC Heating Model AU enable"
+    id: p19
+    address: 8209
+    value_type: U_WORD
+  - platform: modbus_controller
+    modbus_controller_id: slow_params_controller
+    register_type: holding
+    name: "P20 - Water pump working way"
+    id: p20
+    address: 8210
+    value_type: U_WORD
+  - platform: modbus_controller
+    modbus_controller_id: slow_params_controller
+    register_type: holding
+    name: "P21 - Water pump antifreeze time"
+    id: p21
+    address: 8211
+    value_type: U_WORD
+    unit_of_measurement: "min"
+  - platform: modbus_controller
+    modbus_controller_id: slow_params_controller
+    register_type: holding
+    name: "P22 - AC Electric Auxiliary Thermal Start Ambient Temperature"
+    id: p22
+    address: 8212
+    value_type: S_WORD
+    unit_of_measurement: "°C"
+    accuracy_decimals: 1
+    filters:
+      - multiply: 0.1
+  - platform: modbus_controller
+    modbus_controller_id: slow_params_controller
+    register_type: holding
+    name: "P23 - DHW Electric Auxiliary Thermal Start Ambient Temperature"
+    id: p23
+    address: 8213
+    value_type: S_WORD
+    unit_of_measurement: "°C"
+    accuracy_decimals: 1
+    filters:
+      - multiply: 0.1
+  - platform: modbus_controller
+    modbus_controller_id: slow_params_controller
+    register_type: holding
+    name: "P24 - Electric heating E1-E2 stop ambient temperature hysteresis"
+    id: p24
+    address: 8214
+    value_type: S_WORD
+    unit_of_measurement: "°C"
+    accuracy_decimals: 1
+    filters:
+      - multiply: 0.1
+  - platform: modbus_controller
+    modbus_controller_id: slow_params_controller
+    register_type: holding
+    name: "P25 - AC antifreeze temperature"
+    id: p25
+    address: 8215
+    value_type: S_WORD
+    unit_of_measurement: "°C"
+    accuracy_decimals: 1
+    filters:
+      - multiply: 0.1
+  - platform: modbus_controller
+    modbus_controller_id: slow_params_controller
+    register_type: holding
+    name: "P26 - Defrost Interval Multiplier"
+    id: p26
+    address: 8216
+    value_type: U_WORD
+  - platform: modbus_controller
+    modbus_controller_id: slow_params_controller
+    register_type: holding
+    name: "P27 - defrost cycle"
+    id: p27
+    address: 8217
+    value_type: U_WORD
+    unit_of_measurement: "min"
+  - platform: modbus_controller
+    modbus_controller_id: slow_params_controller
+    register_type: holding
+    name: "P28 - Defrost mode (it will default to 0 after the forced defrost is completed)"
+    id: p28
+    address: 8218
+    value_type: U_WORD
+  - platform: modbus_controller
+    modbus_controller_id: slow_params_controller
+    register_type: holding
+    name: "P29 - Defrost Start Coil Temperature"
+    id: p29
+    address: 8219
+    value_type: S_WORD
+    unit_of_measurement: "°C"
+    accuracy_decimals: 1
+    filters:
+      - multiply: 0.1
+  - platform: modbus_controller
+    modbus_controller_id: slow_params_controller
+    register_type: holding
+    name: "P30 - Defrost end Coil Temperature"
+    id: p30
+    address: 8220
+    value_type: S_WORD
+    unit_of_measurement: "°C"
+    accuracy_decimals: 1
+    filters:
+      - multiply: 0.1
+  - platform: modbus_controller
+    modbus_controller_id: slow_params_controller
+    register_type: holding
+    name: "P31 - Defrost working maximum time"
+    id: p31
+    address: 8221
+    value_type: U_WORD
+    unit_of_measurement: "min"
+  - platform: modbus_controller
+    modbus_controller_id: slow_params_controller
+    register_type: holding
+    name: "P32 - Parameter 31 Main valve control way"
+    id: p32
+    address: 8222
+    value_type: U_WORD
+  - platform: modbus_controller
+    modbus_controller_id: slow_params_controller
+    register_type: holding
+    name: "P33 - Parameter 32 Main valve manual opening for heating"
+    id: p33
+    address: 8223
+    value_type: U_WORD
+  - platform: modbus_controller
+    modbus_controller_id: slow_params_controller
+    register_type: holding
+    name: "P34 - Parameter 33 Main valve manual opening for cooling"
+    id: p34
+    address: 8224
+    value_type: U_WORD
+  - platform: modbus_controller
+    modbus_controller_id: slow_params_controller
+    register_type: holding
+    name: "P35 - DHW mode, compressor working upper limit water temperature"
+    id: p35
+    address: 8225
+    value_type: S_WORD
+    unit_of_measurement: "°C"
+    accuracy_decimals: 1
+    filters:
+      - multiply: 0.1
+  - platform: modbus_controller
+    modbus_controller_id: slow_params_controller
+    register_type: holding
+    name: "P36 - Interval time between compressor and E1 startup (reserved)"
+    id: p36
+    address: 8226
+    value_type: U_WORD
+    unit_of_measurement: "min"
+  - platform: modbus_controller
+    modbus_controller_id: slow_params_controller
+    register_type: holding
+    name: "P37 - Heating mode, DC fan speed variable"
+    id: p37
+    address: 8227
+    value_type: S_WORD
+    unit_of_measurement: "°C"
+    accuracy_decimals: 1
+    filters:
+      - multiply: 0.1
+  - platform: modbus_controller
+    modbus_controller_id: slow_params_controller
+    register_type: holding
+    name: "P38 - Cooling mode, DC fan speed variable"
+    id: p38
+    address: 8228
+    value_type: S_WORD
+    unit_of_measurement: "°C"
+    accuracy_decimals: 1
+    filters:
+      - multiply: 0.1
+  - platform: modbus_controller
+    modbus_controller_id: slow_params_controller
+    register_type: holding
+    name: "P39 - Inverter compressor model setting (reserved)"
+    id: p39
+    address: 8229
+    value_type: U_WORD
+  - platform: modbus_controller
+    modbus_controller_id: slow_params_controller
+    register_type: holding
+    name: "P40 - P38 Running set frequency function"
+    id: p40
+    address: 8230
+    value_type: U_WORD
+  - platform: modbus_controller
+    modbus_controller_id: slow_params_controller
+    register_type: holding
+    name: "P41 - Compressor oil return frequency"
+    id: p41
+    address: 8231
+    value_type: U_WORD
+    unit_of_measurement: "Hz"
+  - platform: modbus_controller
+    modbus_controller_id: slow_params_controller
+    register_type: holding
+    name: "P42 - Compressor prohibits up-frequency current"
+    id: p42
+    address: 8232
+    value_type: S_WORD
+    unit_of_measurement: "A"
+    accuracy_decimals: 1
+    filters:
+      - multiply: 0.1
+  - platform: modbus_controller
+    modbus_controller_id: slow_params_controller
+    register_type: holding
+    name: "P43 - Compressor down frequency current"
+    id: p43
+    address: 8233
+    value_type: S_WORD
+    unit_of_measurement: "A"
+    accuracy_decimals: 1
+    filters:
+      - multiply: 0.1
+  - platform: modbus_controller
+    modbus_controller_id: slow_params_controller
+    register_type: holding
+    name: "P44 - Compressor shutdown current"
+    id: p44
+    address: 8234
+    value_type: S_WORD
+    unit_of_measurement: "A"
+    accuracy_decimals: 1
+    filters:
+      - multiply: 0.1
+  - platform: modbus_controller
+    modbus_controller_id: slow_params_controller
+    register_type: holding
+    name: "P45 - Compressor maximum frequency"
+    id: p45
+    address: 8235
+    value_type: U_WORD
+    unit_of_measurement: "Hz"
+  - platform: modbus_controller
+    modbus_controller_id: slow_params_controller
+    register_type: holding
+    name: "P46 - Compressor minimum frequency"
+    id: p46
+    address: 8236
+    value_type: U_WORD
+    unit_of_measurement: "Hz"
+  - platform: modbus_controller
+    modbus_controller_id: slow_params_controller
+    register_type: holding
+    name: "P47 - Compressor defrost frequency"
+    id: p47
+    address: 8237
+    value_type: U_WORD
+    unit_of_measurement: "Hz"
+  - platform: modbus_controller
+    modbus_controller_id: slow_params_controller
+    register_type: holding
+    name: "P48 - DHW maximum frequency"
+    id: p48
+    address: 8238
+    value_type: U_WORD
+    unit_of_measurement: "Hz"
+  - platform: modbus_controller
+    modbus_controller_id: slow_params_controller
+    register_type: holding
+    name: "P49 - Exhaust overheat proportional coefficient"
+    id: p49
+    address: 8239
+    value_type: U_WORD
+    accuracy_decimals: 1
+    filters:
+      - multiply: 0.1
+  - platform: modbus_controller
+    modbus_controller_id: slow_params_controller
+    register_type: holding
+    name: "P50 - Exhaust overheat differential coefficient"
+    id: p50
+    address: 8240
+    value_type: U_WORD
+  - platform: modbus_controller
+    modbus_controller_id: slow_params_controller
+    register_type: holding
+    name: "P51 - High pressure prohibit boost pressure"
+    id: p51
+    address: 8241
+    value_type: S_WORD
+    unit_of_measurement: "BarG"
+    accuracy_decimals: 1
+    filters:
+      - multiply: 0.1
+  - platform: modbus_controller
+    modbus_controller_id: slow_params_controller
+    register_type: holding
+    name: "P52 - High pressure cancel prohibits boost pressure"
+    id: p52
+    address: 8242
+    value_type: S_WORD
+    unit_of_measurement: "BarG"
+    accuracy_decimals: 1
+    filters:
+      - multiply: 0.1
+  - platform: modbus_controller
+    modbus_controller_id: slow_params_controller
+    register_type: holding
+    name: "P53 - High voltage protection set point"
+    id: p53
+    address: 8243
+    value_type: S_WORD
+    unit_of_measurement: "BarG"
+    accuracy_decimals: 1
+    filters:
+      - multiply: 0.1
+  - platform: modbus_controller
+    modbus_controller_id: slow_params_controller
+    register_type: holding
+    name: "P54 - Low voltage protection set point"
+    id: p54
+    address: 8244
+    value_type: S_WORD
+    unit_of_measurement: "BarG"
+    accuracy_decimals: 2
+    filters:
+      - multiply: 0.01
+  - platform: modbus_controller
+    modbus_controller_id: slow_params_controller
+    register_type: holding
+    name: "P55 - High pressure protection release hysteresis"
+    id: p55
+    address: 8245
+    value_type: S_WORD
+    unit_of_measurement: "BarG"
+    accuracy_decimals: 1
+    filters:
+      - multiply: 0.1
+  - platform: modbus_controller
+    modbus_controller_id: slow_params_controller
+    register_type: holding
+    name: "P56 - Low pressure protection release hysteresis"
+    id: p56
+    address: 8246
+    value_type: S_WORD
+    unit_of_measurement: "BarG"
+    accuracy_decimals: 2
+    filters:
+      - multiply: 0.01
+  - platform: modbus_controller
+    modbus_controller_id: slow_params_controller
+    register_type: holding
+    name: "P57 - Exhaust temperature protection point"
+    id: p57
+    address: 8247
+    value_type: S_WORD
+    unit_of_measurement: "°C"
+  - platform: modbus_controller
+    modbus_controller_id: slow_params_controller
+    register_type: holding
+    name: "P58 - C1 water pump speed regulation temperature difference"
+    id: p58
+    address: 8248
+    value_type: S_WORD
+    unit_of_measurement: "°C"
+    accuracy_decimals: 1
+    filters:
+      - multiply: 0.1
+  - platform: modbus_controller
+    modbus_controller_id: slow_params_controller
+    register_type: holding
+    name: "P59 - PWM water pump minimum speed"
+    id: p59
+    address: 8249
+    value_type: U_WORD
+    unit_of_measurement: "%"
+    accuracy_decimals: 0
+    filters:
+      - multiply: 10
+  - platform: modbus_controller
+    modbus_controller_id: slow_params_controller
+    register_type: holding
+    name: "P60 - DC fan maximum speed"
+    id: p60
+    address: 8250
+    value_type: U_WORD
+    unit_of_measurement: "RPM"
+    filters:
+      - multiply: 10
+  - platform: modbus_controller
+    modbus_controller_id: slow_params_controller
+    register_type: holding
+    name: "P61 - Minimum water flow"
+    id: p61
+    address: 8251
+    value_type: U_WORD
+    unit_of_measurement: "L/min"
+  - platform: modbus_controller
+    modbus_controller_id: slow_params_controller
+    register_type: holding
+    name: "P62 - AC function selection"
+    id: p62
+    address: 8252
+    value_type: U_WORD
+  - platform: modbus_controller
+    modbus_controller_id: slow_params_controller
+    register_type: holding
+    name: "P63 - DHW function selection"
+    id: p63
+    address: 8253
+    value_type: U_WORD
+  - platform: modbus_controller
+    modbus_controller_id: slow_params_controller
+    register_type: holding
+    name: "P64 - Minimum opening of expansion valve"
+    id: p64
+    address: 8254
+    value_type: U_WORD
+  - platform: modbus_controller
+    modbus_controller_id: slow_params_controller
+    register_type: holding
+    name: "P65 - Water pump C2 function definition"
+    id: p65
+    address: 8255
+    value_type: U_WORD
+  - platform: modbus_controller
+    modbus_controller_id: slow_params_controller
+    register_type: holding
+    name: "P66 - Water source air cooling option"
+    id: p66
+    address: 8256
+    value_type: U_WORD
+  - platform: modbus_controller
+    modbus_controller_id: slow_params_controller
+    register_type: holding
+    name: "P67 - Indoor temperature controller (reserved)"
+    id: p67
+    address: 8257
+    value_type: U_WORD
+  - platform: modbus_controller
+    modbus_controller_id: slow_params_controller
+    register_type: holding
+    name: "P68 - Water flow switch type selection"
+    id: p68
+    address: 8258
+    value_type: U_WORD
+  - platform: modbus_controller
+    modbus_controller_id: slow_params_controller
+    register_type: holding
+    name: "P69 - Type of fan"
+    id: p69
+    address: 8259
+    value_type: U_WORD
+  - platform: modbus_controller
+    modbus_controller_id: slow_params_controller
+    register_type: holding
+    name: "P70 - Power-down memory function"
+    id: p70
+    address: 8260
+    value_type: U_WORD
+  - platform: modbus_controller
+    modbus_controller_id: slow_params_controller
+    register_type: holding
+    name: "P71 - P71 DC fan speed control"
+    id: p71
+    address: 8261
+    value_type: U_WORD
+  - platform: modbus_controller
+    modbus_controller_id: slow_params_controller
+    register_type: holding
+    name: "P72 - P72 DC fan manual speed"
+    id: p72
+    address: 8262
+    value_type: U_WORD
+    unit_of_measurement: "RPM"
+    filters:
+      - multiply: 10
+  - platform: modbus_controller
+    modbus_controller_id: slow_params_controller
+    register_type: holding
+    name: "P73 - Pressure sensor enable"
+    id: p73
+    address: 8263
+    value_type: U_WORD
+  - platform: modbus_controller
+    modbus_controller_id: slow_params_controller
+    register_type: holding
+    name: "P74 - Enthalpy injection valve control mode"
+    id: p74
+    address: 8264
+    value_type: U_WORD
+  - platform: modbus_controller
+    modbus_controller_id: slow_params_controller
+    register_type: holding
+    name: "P75 - EVI valve initial opening (manual opening) heating"
+    id: p75
+    address: 8265
+    value_type: U_WORD
+  - platform: modbus_controller
+    modbus_controller_id: slow_params_controller
+    register_type: holding
+    name: "P76 - EVI valve initial opening (manual opening) cooling"
+    id: p76
+    address: 8266
+    value_type: U_WORD
+  - platform: modbus_controller
+    modbus_controller_id: slow_params_controller
+    register_type: holding
+    name: "P77 - Spray enthalpy valve superheat (heating)"
+    id: p77
+    address: 8267
+    value_type: S_WORD
+    unit_of_measurement: "°C"
+    accuracy_decimals: 1
+    filters:
+      - multiply: 0.1
+  - platform: modbus_controller
+    modbus_controller_id: slow_params_controller
+    register_type: holding
+    name: "P78 - Spray enthalpy valve superheat (cooling)"
+    id: p78
+    address: 8268
+    value_type: S_WORD
+    unit_of_measurement: "°C"
+    accuracy_decimals: 1
+    filters:
+      - multiply: 0.1
+  - platform: modbus_controller
+    modbus_controller_id: slow_params_controller
+    register_type: holding
+    name: "P79 - WIFI data upload cycle"
+    id: p79
+    address: 8269
+    value_type: U_WORD
+    unit_of_measurement: "s"
+  - platform: modbus_controller
+    modbus_controller_id: slow_params_controller
+    register_type: holding
+    name: "P80 - Calculate the minimum operating frequency of the compressor Coefficient"
+    id: p80
+    address: 8270
+    value_type: U_WORD
+    accuracy_decimals: 1
+    filters:
+      - multiply: 0.1
+  - platform: modbus_controller
+    modbus_controller_id: slow_params_controller
+    register_type: holding
+    name: "P81 - E1-E2 function mode definition"
+    id: p81
+    address: 8271
+    value_type: U_WORD
+  - platform: modbus_controller
+    modbus_controller_id: slow_params_controller
+    register_type: holding
+    name: "P82 - Second heat source starting temperature（ambient temperature ≤-15℃，heatpump stop）"
+    id: p82
+    address: 8272
+    value_type: S_WORD
+    unit_of_measurement: "°C"
+    accuracy_decimals: 1
+    filters:
+      - multiply: 0.1
+  - platform: modbus_controller
+    modbus_controller_id: slow_params_controller
+    register_type: holding
+    name: "P83 - Hot water circulation pump working mode（C3 P88=1）"
+    id: p83
+    address: 8273
+    value_type: U_WORD
+  - platform: modbus_controller
+    modbus_controller_id: slow_params_controller
+    register_type: holding
+    name: "P84 - Hot water circulating pump opening temperature difference（C3 P88=1，P83=2 or P83=3）"
+    id: p84
+    address: 8274
+    value_type: S_WORD
+    unit_of_measurement: "°C"
+    accuracy_decimals: 1
+    filters:
+      - multiply: 0.1
+  - platform: modbus_controller
+    modbus_controller_id: slow_params_controller
+    register_type: holding
+    name: "P85 - Ambient temperature for defrosting"
+    id: p85
+    address: 8275
+    value_type: S_WORD
+    unit_of_measurement: "°C"
+    accuracy_decimals: 1
+    filters:
+      - multiply: 0.1
+  - platform: modbus_controller
+    modbus_controller_id: slow_params_controller
+    register_type: holding
+    name: "P86 - Defrost environment and coil temperature difference ΔT1 ( Ambient temperature ≥ -7℃ )"
+    id: p86
+    address: 8276
+    value_type: S_WORD
+    unit_of_measurement: "°C"
+    accuracy_decimals: 1
+    filters:
+      - multiply: 0.1
+  - platform: modbus_controller
+    modbus_controller_id: slow_params_controller
+    register_type: holding
+    name: "P87 - Restore factory settings (effective in shutdown state)"
+    id: p87
+    address: 8277
+    value_type: U_WORD
+  - platform: modbus_controller
+    modbus_controller_id: slow_params_controller
+    register_type: holding
+    name: "P88 - C3 water pump function selection"
+    id: p88
+    address: 8278
+    value_type: U_WORD
+  - platform: modbus_controller
+    modbus_controller_id: slow_params_controller
+    register_type: holding
+    name: "P89 - Return air superheat ratio coefficient"
+    id: p89
+    address: 8279
+    value_type: U_WORD
+    accuracy_decimals: 1
+    filters:
+      - multiply: 0.1
+  - platform: modbus_controller
+    modbus_controller_id: slow_params_controller
+    register_type: holding
+    name: "P90 - Return air superheat differential coefficient"
+    id: p90
+    address: 8280
+    value_type: U_WORD
+  - platform: modbus_controller
+    modbus_controller_id: slow_params_controller
+    register_type: holding
+    name: "P91 - Defrost environment and coil temperature difference ΔT2 (Ambient temperature < -7℃ )"
+    id: p91
+    address: 8281
+    value_type: S_WORD
+    unit_of_measurement: "°C"
+    accuracy_decimals: 1
+    filters:
+      - multiply: 0.1
+  - platform: modbus_controller
+    modbus_controller_id: slow_params_controller
+    register_type: holding
+    name: "P92 - Heating return air target superheat（Ambient Temperature≤-5）"
+    id: p92
+    address: 8282
+    value_type: S_WORD
+    unit_of_measurement: "°C"
+    accuracy_decimals: 1
+    filters:
+      - multiply: 0.1
+  - platform: modbus_controller
+    modbus_controller_id: slow_params_controller
+    register_type: holding
+    name: "P93 - Heating return air target superheat degree（-5≥ Ambient Temperature＞5）"
+    id: p93
+    address: 8283
+    value_type: S_WORD
+    unit_of_measurement: "°C"
+    accuracy_decimals: 1
+    filters:
+      - multiply: 0.1
+  - platform: modbus_controller
+    modbus_controller_id: slow_params_controller
+    register_type: holding
+    name: "P94 - Heating return air target superheat（Ambient Temperature＞25）"
+    id: p94
+    address: 8284
+    value_type: S_WORD
+    unit_of_measurement: "°C"
+    accuracy_decimals: 1
+    filters:
+      - multiply: 0.1
+  - platform: modbus_controller
+    modbus_controller_id: slow_params_controller
+    register_type: holding
+    name: "P95 - Cooling return air target superheat"
+    id: p95
+    address: 8285
+    value_type: S_WORD
+    unit_of_measurement: "°C"
+    accuracy_decimals: 1
+    filters:
+      - multiply: 0.1
+  - platform: modbus_controller
+    modbus_controller_id: slow_params_controller
+    register_type: holding
+    name: "P96 - Heating return air target superheat degree (45 ≥ ambient temperature > 25)"
+    id: p96
+    address: 8286
+    value_type: S_WORD
+    unit_of_measurement: "°C"
+    accuracy_decimals: 1
+    filters:
+      - multiply: 0.1
+  - platform: modbus_controller
+    modbus_controller_id: slow_params_controller
+    register_type: holding
+    name: "P97 - Parameter 96"
+    id: p97
+    address: 8287
+    value_type: U_WORD
+    unit_of_measurement: "Hz"
+  - platform: modbus_controller
+    modbus_controller_id: slow_params_controller
+    register_type: holding
+    name: "P98 - Inversion of the control signal for the G1 valve"
+    id: p98
+    address: 8288
+    value_type: U_WORD
+  - platform: modbus_controller
+    modbus_controller_id: slow_params_controller
+    register_type: holding
+    name: "P99 - Inversion of the control signal for the G2 valve"
+    id: p99
+    address: 8289
+    value_type: U_WORD
+  - platform: modbus_controller
+    modbus_controller_id: slow_params_controller
+    register_type: holding
+    name: "P100 - Inversion of the control signal for the G3 valve"
+    id: p100
+    address: 8290
+    value_type: U_WORD
+  - platform: modbus_controller
+    modbus_controller_id: slow_params_controller
+    register_type: holding
+    name: "P101 - EEV steps for defrosting"
+    id: p101
+    address: 8291
+    value_type: U_WORD
+  - platform: modbus_controller
+    modbus_controller_id: slow_params_controller
+    register_type: holding
+    name: "P102 - Temperature difference protection value of inlet and outlet water"
+    id: p102
+    address: 8292
+    value_type: S_WORD
+    unit_of_measurement: "°C"
+    accuracy_decimals: 1
+    filters:
+      - multiply: 0.1
+  - platform: modbus_controller
+    modbus_controller_id: slow_params_controller
+    register_type: holding
+    name: "P103 - EEV initial opening hold time"
+    id: p103
+    address: 8293
+    value_type: U_WORD
+    unit_of_measurement: "s"
+  - platform: modbus_controller
+    modbus_controller_id: slow_params_controller
+    register_type: holding
+    name: "P104 - Initial compressor frequency for AC heating-cooling capacity calculation"
+    id: p104
+    address: 8294
+    value_type: U_WORD
+    unit_of_measurement: "Hz"
+  - platform: modbus_controller
+    modbus_controller_id: slow_params_controller
+    register_type: holding
+    name: "P105 - Compressor frequency up A platform frequency"
+    id: p105
+    address: 8194
+    value_type: U_WORD
+    unit_of_measurement: "Hz"
+  - platform: modbus_controller
+    modbus_controller_id: slow_params_controller
+    register_type: holding
+    name: "P106 - Compressor A platform delay time"
+    id: p106
+    address: 8195
+    value_type: U_WORD
+    unit_of_measurement: "s"
+  - platform: modbus_controller
+    modbus_controller_id: slow_params_controller
+    register_type: holding
+    name: "P107 - PRt calculation valume"
+    id: p107
+    address: 8295
+    value_type: U_WORD
+  - platform: modbus_controller
+    modbus_controller_id: slow_params_controller
+    register_type: holding
+    name: "P108 - R485 monitoring address"
+    id: p108
+    address: 8296
+    value_type: U_WORD
+  - platform: modbus_controller
+    modbus_controller_id: slow_params_controller
+    register_type: holding
+    name: "P109 - Discharge temp. value 1 to limit compressor frequency"
+    id: p109
+    address: 8297
+    value_type: S_WORD
+    unit_of_measurement: "°C"
+  - platform: modbus_controller
+    modbus_controller_id: slow_params_controller
+    register_type: holding
+    name: "P110 - Discharge temp. value 2 to limit compressor frequency"
+    id: p110
+    address: 8298
+    value_type: S_WORD
+    unit_of_measurement: "°C"
+  - platform: modbus_controller
+    modbus_controller_id: slow_params_controller
+    register_type: holding
+    name: "P111 - Discharge temp. value 3 to limit compressor frequency"
+    id: p111
+    address: 8299
+    value_type: S_WORD
+    unit_of_measurement: "°C"
+  - platform: modbus_controller
+    modbus_controller_id: slow_params_controller
+    register_type: holding
+    name: "P112 - EEV adjustment temp. when discharge temp. is too high"
+    id: p112
+    address: 8300
+    value_type: S_WORD
+    unit_of_measurement: "°C"
+  - platform: modbus_controller
+    modbus_controller_id: slow_params_controller
+    register_type: holding
+    name: "P113 - EEV adjustment time when discharge temp. is too high"
+    id: p113
+    address: 8301
+    value_type: U_WORD
+    unit_of_measurement: "s"
+  - platform: modbus_controller
+    modbus_controller_id: slow_params_controller
+    register_type: holding
+    name: "P114 - Compressor frequency reduction percentage after set temp. reached."
+    id: p114
+    address: 8302
+    value_type: U_WORD
+    unit_of_measurement: "%"
+  - platform: modbus_controller
+    modbus_controller_id: slow_params_controller
+    register_type: holding
+    name: "P115 - Outlet temp. too high protection value"
+    id: p115
+    address: 8303
+    value_type: S_WORD
+    unit_of_measurement: "°C"
+  - platform: modbus_controller
+    modbus_controller_id: slow_params_controller
+    register_type: holding
+    name: "P116 - Electrical auxiliary heat calculation switch"
+    id: p116
+    address: 8304
+    value_type: U_WORD
+  - platform: modbus_controller
+    modbus_controller_id: slow_params_controller
+    register_type: holding
+    name: "P117 - E0 electric heating power"
+    id: p117
+    address: 8305
+    value_type: U_WORD
+  - platform: modbus_controller
+    modbus_controller_id: slow_params_controller
+    register_type: holding
+    name: "P118 - E1 electric heating power"
+    id: p118
+    address: 8306
+    value_type: U_WORD
+  - platform: modbus_controller
+    modbus_controller_id: slow_params_controller
+    register_type: holding
+    name: "P119 - E2 electric heating power"
+    id: p119
+    address: 8307
+    value_type: U_WORD
+  - platform: modbus_controller
+    modbus_controller_id: slow_params_controller
+    register_type: holding
+    name: "P120 - reserve"
+    id: p120
+    address: 8308
+    value_type: U_WORD
+  - platform: modbus_controller
+    modbus_controller_id: slow_params_controller
+    register_type: holding
+    name: "P121 - PV activation"
+    id: p121
+    address: 8311
+    value_type: U_WORD
+  - platform: modbus_controller
+    modbus_controller_id: slow_params_controller
+    register_type: holding
+    name: "P122 - floor drying program"
+    id: p122
+    address: 8312
+    value_type: U_WORD
+  - platform: modbus_controller
+    modbus_controller_id: slow_params_controller
+    register_type: holding
+    name: "P123 - 1st period"
+    id: p123
+    address: 8313
+    value_type: U_WORD
+  - platform: modbus_controller
+    modbus_controller_id: slow_params_controller
+    register_type: holding
+    name: "P124 - 1st period start temperature"
+    id: p124
+    address: 8314
+    value_type: U_WORD
+  - platform: modbus_controller
+    modbus_controller_id: slow_params_controller
+    register_type: holding
+    name: "P125 - 1st period end temperature"
+    id: p125
+    address: 8315
+    value_type: U_WORD
+  - platform: modbus_controller
+    modbus_controller_id: slow_params_controller
+    register_type: holding
+    name: "P126 - 2nd period"
+    id: p126
+    address: 8316
+    value_type: U_WORD
+  - platform: modbus_controller
+    modbus_controller_id: slow_params_controller
+    register_type: holding
+    name: "P127 - 2nd period start temperature"
+    id: p127
+    address: 8317
+    value_type: U_WORD
+  - platform: modbus_controller
+    modbus_controller_id: slow_params_controller
+    register_type: holding
+    name: "P128 - 2nd period end temperature"
+    id: p128
+    address: 8318
+    value_type: U_WORD
+  - platform: modbus_controller
+    modbus_controller_id: slow_params_controller
+    register_type: holding
+    name: "P129 - 3rd period"
+    id: p129
+    address: 8319
+    value_type: U_WORD
+  - platform: modbus_controller
+    modbus_controller_id: slow_params_controller
+    register_type: holding
+    name: "P130 - 3rd period start temperature"
+    id: p130
+    address: 8320
+    value_type: U_WORD
+  - platform: modbus_controller
+    modbus_controller_id: slow_params_controller
+    register_type: holding
+    name: "P131 - 3rd period end temperature"
+    id: p131
+    address: 8321
+    value_type: U_WORD
+  - platform: modbus_controller
+    modbus_controller_id: slow_params_controller
+    register_type: holding
+    name: "P132 - 4th period"
+    id: p132
+    address: 8322
+    value_type: U_WORD
+  - platform: modbus_controller
+    modbus_controller_id: slow_params_controller
+    register_type: holding
+    name: "P133 - 4th period start temperature"
+    id: p133
+    address: 8323
+    value_type: U_WORD
+  - platform: modbus_controller
+    modbus_controller_id: slow_params_controller
+    register_type: holding
+    name: "P134 - 4th period end temperature"
+    id: p134
+    address: 8324
+    value_type: U_WORD
+  - platform: modbus_controller
+    modbus_controller_id: slow_params_controller
+    register_type: holding
+    name: "P135 - AU heating limiting temperature"
+    id: p135
+    address: 8325
+    value_type: U_WORD
+  - platform: modbus_controller
+    modbus_controller_id: slow_params_controller
+    register_type: holding
+    name: "P136 - AU heating recovery temperature"
+    id: p136
+    address: 8326
+    value_type: U_WORD
+
+# ==============================================================================
+# Binärsensoren (Bitmasken aus Output Status, Operating Status & Fault State 0)
+# ==============================================================================
+
+binary_sensor:
+  - platform: template
+    name: "Four-way Valve"
+    lambda: |-
+      if (!id(out_status).has_state()) return {};
+      return (static_cast<int>(id(out_status).state) & (1 << 0)) != 0;
+  - platform: template
+    name: "Crankshaft Heating Belt"
+    lambda: |-
+      if (!id(out_status).has_state()) return {};
+      return (static_cast<int>(id(out_status).state) & (1 << 1)) != 0;
+  - platform: template
+    name: "C1 Pump"
+    lambda: |-
+      if (!id(out_status).has_state()) return {};
+      return (static_cast<int>(id(out_status).state) & (1 << 3)) != 0;
+  - platform: template
+    name: "C2 Pump"
+    lambda: |-
+      if (!id(out_status).has_state()) return {};
+      return (static_cast<int>(id(out_status).state) & (1 << 4)) != 0;
+  - platform: template
+    name: "C3 Pump"
+    lambda: |-
+      if (!id(out_status).has_state()) return {};
+      return (static_cast<int>(id(out_status).state) & (1 << 5)) != 0;
+  - platform: template
+    name: "E1 Electrical Heating"
+    lambda: |-
+      if (!id(out_status).has_state()) return {};
+      return (static_cast<int>(id(out_status).state) & (1 << 6)) != 0;
+  - platform: template
+    name: "E2 Electrical Heating"
+    lambda: |-
+      if (!id(out_status).has_state()) return {};
+      return (static_cast<int>(id(out_status).state) & (1 << 7)) != 0;
+  - platform: template
+    name: "G1 Valve"
+    lambda: |-
+      if (!id(out_status).has_state()) return {};
+      return (static_cast<int>(id(out_status).state) & (1 << 8)) != 0;
+  - platform: template
+    name: "G2 Valve"
+    lambda: |-
+      if (!id(out_status).has_state()) return {};
+      return (static_cast<int>(id(out_status).state) & (1 << 9)) != 0;
+
+  - platform: template
+    name: "Standby-Shutdown"
+    lambda: |-
+      if (!id(op_status).has_state()) return {};
+      return (static_cast<int>(id(op_status).state) & (1 << 0)) != 0;
+  - platform: template
+    name: "Power On State"
+    lambda: |-
+      if (!id(op_status).has_state()) return {};
+      return (static_cast<int>(id(op_status).state) & (1 << 1)) != 0;
+  - platform: template
+    name: "Downtime State"
+    lambda: |-
+      if (!id(op_status).has_state()) return {};
+      return (static_cast<int>(id(op_status).state) & (1 << 2)) != 0;
+  - platform: template
+    name: "Alarm Power On State"
+    lambda: |-
+      if (!id(op_status).has_state()) return {};
+      return (static_cast<int>(id(op_status).state) & (1 << 3)) != 0;
+  - platform: template
+    name: "Defrosting State"
+    lambda: |-
+      if (!id(op_status).has_state()) return {};
+      return (static_cast<int>(id(op_status).state) & (1 << 4)) != 0;
+  - platform: template
+    name: "Sterilization Status"
+    lambda: |-
+      if (!id(op_status).has_state()) return {};
+      return (static_cast<int>(id(op_status).state) & (1 << 8)) != 0;
+  - platform: template
+    name: "Antifreeze State"
+    lambda: |-
+      if (!id(op_status).has_state()) return {};
+      return (static_cast<int>(id(op_status).state) & (1 << 9)) != 0;
+  - platform: template
+    name: "Floor Drying"
+    lambda: |-
+      if (!id(op_status).has_state()) return {};
+      return (static_cast<int>(id(op_status).state) & (1 << 10)) != 0;
+  - platform: template
+    name: "PV Mode"
+    lambda: |-
+      if (!id(op_status).has_state()) return {};
+      return (static_cast<int>(id(op_status).state) & (1 << 11)) != 0;
+
+  - platform: template
+    name: "Outdoor Air Temp Sensor Error"
+    lambda: |-
+      if (!id(fault_0).has_state()) return {};
+      return (static_cast<int>(id(fault_0).state) & (1 << 0)) != 0;
+  - platform: template
+    name: "Coil Temp Sensor Error"
+    lambda: |-
+      if (!id(fault_0).has_state()) return {};
+      return (static_cast<int>(id(fault_0).state) & (1 << 1)) != 0;
+  - platform: template
+    name: "Suction Temp Sensor Error"
+    lambda: |-
+      if (!id(fault_0).has_state()) return {};
+      return (static_cast<int>(id(fault_0).state) & (1 << 2)) != 0;
+  - platform: template
+    name: "EVI Inlet Temp Sensor Error"
+    lambda: |-
+      if (!id(fault_0).has_state()) return {};
+      return (static_cast<int>(id(fault_0).state) & (1 << 3)) != 0;
+  - platform: template
+    name: "EVI Outlet Temp Sensor Error"
+    lambda: |-
+      if (!id(fault_0).has_state()) return {};
+      return (static_cast<int>(id(fault_0).state) & (1 << 4)) != 0;
+  - platform: template
+    name: "Discharge Temp Sensor Error"
+    lambda: |-
+      if (!id(fault_0).has_state()) return {};
+      return (static_cast<int>(id(fault_0).state) & (1 << 5)) != 0;
+  - platform: template
+    name: "DHW Temp Sensor Error"
+    lambda: |-
+      if (!id(fault_0).has_state()) return {};
+      return (static_cast<int>(id(fault_0).state) & (1 << 6)) != 0;
+  - platform: template
+    name: "Outlet Temp Sensor Error"
+    lambda: |-
+      if (!id(fault_0).has_state()) return {};
+      return (static_cast<int>(id(fault_0).state) & (1 << 7)) != 0;
+  - platform: template
+    name: "Inlet Temp Sensor Error"
+    lambda: |-
+      if (!id(fault_0).has_state()) return {};
+      return (static_cast<int>(id(fault_0).state) & (1 << 8)) != 0;
+  - platform: template
+    name: "Liquid Refrigerant Temp Sensor Error"
+    lambda: |-
+      if (!id(fault_0).has_state()) return {};
+      return (static_cast<int>(id(fault_0).state) & (1 << 9)) != 0;
+  - platform: template
+    name: "High Pressure Sensor Error"
+    lambda: |-
+      if (!id(fault_0).has_state()) return {};
+      return (static_cast<int>(id(fault_0).state) & (1 << 10)) != 0;
+  - platform: template
+    name: "Low Pressure Sensor Error"
+    lambda: |-
+      if (!id(fault_0).has_state()) return {};
+      return (static_cast<int>(id(fault_0).state) & (1 << 11)) != 0;
+  - platform: template
+    name: "High Pressure Protection"
+    lambda: |-
+      if (!id(fault_0).has_state()) return {};
+      return (static_cast<int>(id(fault_0).state) & (1 << 12)) != 0;
+  - platform: template
+    name: "Low Pressure Protection"
+    lambda: |-
+      if (!id(fault_0).has_state()) return {};
+      return (static_cast<int>(id(fault_0).state) & (1 << 13)) != 0;
+  - platform: template
+    name: "Water Flow Error"
+    lambda: |-
+      if (!id(fault_0).has_state()) return {};
+      return (static_cast<int>(id(fault_0).state) & (1 << 14)) != 0;
+  - platform: template
+    name: "Communication Error"
+    lambda: |-
+      if (!id(fault_0).has_state()) return {};
+      return (static_cast<int>(id(fault_0).state) & (1 << 15)) != 0;
+
+# ==============================================================================
+# Textsensoren
+# ==============================================================================
+
+text_sensor:
+  - platform: template
+    name: "Fault Summary"
+    update_interval: 10s
+    lambda: |-
+      if (!id(fault_0).has_state() || !id(fault_1).has_state() ||
+          !id(fault_2).has_state() || !id(fault_3).has_state()) {
+        return {"Unbekannt"};
+      }
+      int f0 = static_cast<int>(id(fault_0).state);
+      int f1 = static_cast<int>(id(fault_1).state);
+      int f2 = static_cast<int>(id(fault_2).state);
+      int f3 = static_cast<int>(id(fault_3).state);
+      if (f0 || f1 || f2 || f3) {
+        return {"Fault Active"};
+      }
+      return {"No Fault"};
+
+  - platform: template
+    name: "Running Mode Text"
+    update_interval: 10s
+    lambda: |-
+      if (!id(running_mode).has_state()) {
+        return {"Unbekannt"};
+      }
+      switch (static_cast<int>(id(running_mode).state)) {
+        case 0: return {"Aus"};
+        case 1: return {"Warmwasser"};
+        case 2: return {"Heizen"};
+        case 4: return {"Kühlen"};
+        default: return {"Unbekannt"};
+      }
