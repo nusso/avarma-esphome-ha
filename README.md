@@ -170,6 +170,30 @@ prefix: avarma
 - Falsche Werte in den Engineering-Parametern (`P00`–`P136`) können den Betrieb der Wärmepumpe beeinträchtigen oder zu Schäden führen. Ändere Parameter nur gezielt und niemals zyklisch per Automation (EEPROM-Schreibzyklen).
 - Prüfe nach der ersten Inbetriebnahme die Skalierung von Durchfluss (`C10`) sowie Hoch-/Niederdruck (`C13`/`C14`) gegen die Anzeige am Display deiner Wärmepumpe.
 
+## Contributors
+
+<table>
+  <tr>
+    <td align="center" width="180">
+      <a href="https://github.com/nusso">
+        <img src="https://github.com/nusso.png?size=64" width="64" height="64" style="border-radius:50%" alt="nusso" /><br />
+        <b>nusso</b>
+      </a><br />
+      <sub>Projektidee, Hardware &amp; Live-Tests</sub>
+    </td>
+    <td align="center" width="180">
+      <img src="docs/logo_antigravity.svg" width="64" height="64" alt="Antigravity" /><br />
+      <b>Antigravity</b><br />
+      <sub>Entwicklung, ESPHome &amp; HA-Karten</sub>
+    </td>
+    <td align="center" width="180">
+      <img src="docs/logo_gemini.svg" width="64" height="64" alt="Gemini" /><br />
+      <b>Gemini</b><br />
+      <sub>KI-Unterstützung &amp; Dokumentation</sub>
+    </td>
+  </tr>
+</table>
+
 ## Lizenz
 
 Veröffentlicht unter der [MIT-Lizenz](LICENSE).
