@@ -36,8 +36,7 @@ Vollständige Integration für **Hofman Energy Avarma** Luft-Wasser-Monoblock-W�
 ├── hacs.json                         # HACS-Manifest für 1-Klick-Installation der 6 Dashboard-Karten
 ├── avarma-cards.js                   # HACS-Bundle (enthält alle 6 Karten in einer Datei)
 ├── esphome/
-│   ├── avarma_komplett.yaml          # Vollständiges Monitoring + Basissteuerung (P00–P136 Read-Only)
-│   ├── avarma_komplett_rw.yaml       # Wie oben, zusätzlich P00–P136 schreibbar (mit 5-min-Schreibschutz & P87 Read-Only)
+│   ├── avarma_komplett_rw.yaml       # Vollständige ESPHome-Konfiguration inkl. 5-min-Schreibschutz & P87 Read-Only
 │   └── secrets.yaml.example          # Vorlage für WLAN- & Fallback-Passwörter
 ├── ha_packages/
 │   └── avarma_statistik.yaml         # Optionales HA-Package für Energie-, COP- & Takt-Statistiken (Tag/Monat/Jahr)
@@ -83,9 +82,7 @@ Vollständige Integration für **Hofman Energy Avarma** Luft-Wasser-Monoblock-W�
 ## 1. ESPHome einrichten
 
 1. Kopiere `esphome/secrets.yaml.example` nach `secrets.yaml` und trage deine WLAN-Zugangsdaten ein.
-2. Wähle die passende Konfiguration:
-   - **`esphome/avarma_komplett.yaml`:** Sicherer Standard – alle Live-Sensoren (`0x1100`), Zähler & historische Fehler (`0x1200`), Smart Grid (`0x1300`), berechnete **Spreizung** & **Wärmeleistung** sowie Basis-Steuerung (`0x1000`). Die 133 Engineering-Parameter `P00`–`P136` sind **nur lesend**.
-   - **`esphome/avarma_komplett_rw.yaml`:** Macht `P00`–`P136` zusätzlich als `number:`-Entities **schreibbar**, abgesichert über einen **ESP32-Schreibschutz-Schalter** (`P-Parameter Schreiben entsperren`), der nach jedem Neustart AUS ist und sich nach **5 Minuten automatisch wieder sperrt**. **`P87` (Werksreset)** bleibt aus Sicherheitsgründen fest **Read-Only**.
+2. Verwende `esphome/avarma_komplett_rw.yaml`: Enthält alle Live-Sensoren (`0x1100`), Zähler & historische Fehler (`0x1200`), Smart Grid (`0x1300`), berechnete **Spreizung** & **Wärmeleistung**, Basis-Steuerung (`0x1000`) sowie alle Engineering-Parameter **`P00`–`P136`** – abgesichert über den **ESP32-Schreibschutz-Schalter** (`P-Parameter Schreiben entsperren`), der nach jedem Neustart AUS ist und sich nach **5 Minuten automatisch wieder sperrt**. **`P87` (Werksreset)** bleibt fest **Read-Only**.
 3. Optional ganz oben unter `substitutions:` den gewünschten Gerätenamen anpassen (Standard: `avarma`).
 4. Kompilieren und per USB oder OTA auf den ESP32 flashen (getestet mit ESPHome `2026.9+` / `2026.11.1`).
 
