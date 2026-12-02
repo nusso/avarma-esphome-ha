@@ -1,5 +1,8 @@
 # Hofman Energy Avarma Wärmepumpe – ESPHome Modbus & Home Assistant Dashboard
 
+> [!IMPORTANT]
+> **Wichtiger Hinweis zur Kompatibilität:** Diese Integration (Modbus-Register, Parameter `P00`–`P136` und Dashboard-Karten) wurde speziell für die **Version 3 der Hofman Energy Avarma Wärmepumpen** entwickelt und getestet. Andere Hardware-/Firmware-Versionen können abweichende Modbus-Register verwenden!
+
 Vollständige Integration für **Hofman Energy Avarma** Luft-Wasser-Monoblock-Wärmepumpen (R290) über einen **ESP32 mit RS485/Modbus-RTU** in **ESPHome** und **Home Assistant** – inklusive **6 maßgeschneiderter Home-Assistant-Karten** und einem **Energie-/COP-Statistik-Package**:
 
 1. **Touch-Display-Bedienkarte** (`avarma-display-card.js`) – Digitaler 1:1-Nachbau des originalen Avarma-Bediendisplays mit Ein/Aus, Moduswahl, direkter `+/−`-Sollwertverstellung für Heizen/Kühlen/Warmwasser, Status-Icons, Heizstab/Zwangsabtauen & Fehler-Quittierung.
