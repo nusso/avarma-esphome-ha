@@ -33,6 +33,8 @@ Vollständige Integration für **Hofman Energy Avarma** Luft-Wasser-Monoblock-W�
 ## Projektstruktur
 
 ```text
+├── hacs.json                         # HACS-Manifest für 1-Klick-Installation der 6 Dashboard-Karten
+├── avarma-cards.js                   # HACS-Bundle (enthält alle 6 Karten in einer Datei)
 ├── esphome/
 │   ├── avarma_komplett.yaml          # Vollständiges Monitoring + Basissteuerung (P00–P136 Read-Only)
 │   ├── avarma_komplett_rw.yaml       # Wie oben, zusätzlich P00–P136 schreibbar (mit 5-min-Schreibschutz & P87 Read-Only)
@@ -40,13 +42,13 @@ Vollständige Integration für **Hofman Energy Avarma** Luft-Wasser-Monoblock-W�
 ├── ha_packages/
 │   └── avarma_statistik.yaml         # Optionales HA-Package für Energie-, COP- & Takt-Statistiken (Tag/Monat/Jahr)
 ├── www/
-│   ├── avarma-display-card.js        # Custom Lovelace Card: Touch-Display (1:1 Nachbau)
-│   ├── avarma-kaeltekreis-card.js    # Custom Lovelace Card: Kältekreis-Schaubild
-│   ├── avarma-abtaukontrolle-card.js # Custom Lovelace Card: Abtau-Monitor + Verlauf
-│   ├── avarma-energie-card.js        # Custom Lovelace Card: Energie, COP & Takte
-│   ├── avarma-fehler-card.js         # Custom Lovelace Card: Fehlerdiagnose & Fehlerspeicher
-│   └── avarma-parameter-card.js      # Custom Lovelace Card: Parameter-Tabelle P00–P136
-└── docs/                             # Screenshots
+│   ├── avarma-display-card.js        # Einzeldatei: Touch-Display (1:1 Nachbau)
+│   ├── avarma-kaeltekreis-card.js    # Einzeldatei: Kältekreis-Schaubild
+│   ├── avarma-abtaukontrolle-card.js # Einzeldatei: Abtau-Monitor + Verlauf
+│   ├── avarma-energie-card.js        # Einzeldatei: Energie, COP & Takte
+│   ├── avarma-fehler-card.js         # Einzeldatei: Fehlerdiagnose & Fehlerspeicher
+│   └── avarma-parameter-card.js      # Einzeldatei: Parameter-Tabelle P00–P136
+└── docs/                             # Screenshots & Verkabelungsplan
 ```
 
 ---
@@ -91,19 +93,27 @@ Vollständige Integration für **Hofman Energy Avarma** Luft-Wasser-Monoblock-W�
 
 ## 2. Home Assistant Dashboard-Karten einbinden
 
-### Dateien hochladen
-Kopiere die drei `.js`-Dateien aus `www/` in deinen Home-Assistant-Ordner `/homeassistant/www/` (früher `/config/www/`). Falls der Ordner `www` neu angelegt wurde, Home Assistant einmal neu starten.
+### HACS-Installation (empfohlen)
 
-### Ressourcen registrieren
-Unter **Einstellungen → Dashboards → ⋮ (oben rechts) → Ressourcen → Ressource hinzufügen** alle drei Dateien als Typ **`JavaScript-Modul`** eintragen:
-- `/local/avarma-display-card.js`
-- `/local/avarma-kaeltekreis-card.js`
-- `/local/avarma-abtaukontrolle-card.js`
-- `/local/avarma-energie-card.js`
-- `/local/avarma-fehler-card.js`
-- `/local/avarma-parameter-card.js`
+Über **HACS** werden alle 6 Karten über das Bundle `avarma-cards.js` in einem Schritt installiert und automatisch als Ressource registriert:
 
-Danach den Browser-Cache einmal hart neu laden (`Cmd+Shift+R` / `Strg+F5`).
+1. Öffne **HACS** in Home Assistant.
+2. Klicke oben rechts auf **⋮ → Benutzerdefinierte Repositories**.
+3. Trage als Repository **`https://github.com/nusso/avarma-esphome-ha`** ein und wähle als Typ **`Dashboard`** (in älteren HACS-Versionen: `Lovelace`) → **Hinzufügen**.
+4. Suche in HACS nach **`Avarma Heatpump Cards`** und klicke auf **Herunterladen**.
+5. Lade den Browser einmal hart neu (`Cmd+Shift+R` / `Strg+F5`) – alle 6 Karten stehen sofort im Dashboard bereit.
+
+### Manuelle Installation (ohne HACS)
+
+1. Kopiere die gewünschten `.js`-Dateien aus `www/` in deinen Home-Assistant-Ordner `/homeassistant/www/` (früher `/config/www/`). Falls der Ordner `www` neu angelegt wurde, Home Assistant einmal neu starten.
+2. Registriere jede hochgeladene Datei unter **Einstellungen → Dashboards → ⋮ (oben rechts) → Ressourcen → Ressource hinzufügen** als Typ **`JavaScript-Modul`**:
+   - `/local/avarma-display-card.js`
+   - `/local/avarma-kaeltekreis-card.js`
+   - `/local/avarma-abtaukontrolle-card.js`
+   - `/local/avarma-energie-card.js`
+   - `/local/avarma-fehler-card.js`
+   - `/local/avarma-parameter-card.js`
+3. Lade den Browser-Cache einmal hart neu (`Cmd+Shift+R` / `Strg+F5`).
 
 ### Karten auf dem Dashboard anlegen
 Am besten jeweils als eigenen Tab mit Ansichtstyp **`Panel (1 Karte)`** (oder in einem breiten Abschnitt):
